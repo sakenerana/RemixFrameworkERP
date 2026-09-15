@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { supabase } from '~/lib/supabase';
+import supabase from '~/utils/supabase.client';
 import dayjs from 'dayjs';
 import { Avatar, Button, Spin } from 'antd';
 import { DownOutlined, LoadingOutlined } from '@ant-design/icons';

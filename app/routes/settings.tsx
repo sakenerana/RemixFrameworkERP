@@ -11,7 +11,7 @@ import { Alert, Button, Card, Col, Drawer, Form, Input, List, message, Modal, Ro
 import { useState, useEffect } from "react";
 import { AiOutlineSend, AiOutlineUnlock } from "react-icons/ai";
 import { useAuth } from "~/auth/AuthContext";
-import { supabase } from "~/lib/supabase";
+import supabase from "~/utils/supabase.client";
 
 interface ChildComponentProps {
   onSendData: (data: boolean) => void;
