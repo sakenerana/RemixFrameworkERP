@@ -21,6 +21,10 @@ The app brings several internal portals into one frontend:
 - `AUTH_AND_ACCESS.md` - Supabase auth flow, protected routes, local user context, access parsing, sign-out cleanup, and security notes.
 - `DEVELOPER_WORKFLOW.md` - safe change workflow, focused validation, PowerShell route filename tips, and handoff expectations.
 - `DEPLOYMENT_AND_RELEASE.md` - production build/start commands, release checklist, smoke tests, warnings, and rollback notes.
+- `INVENTORY_MODULE.md` - inventory routes, resources, checkout flows, settings, reports, services, tables, and maintenance notes.
+- `BUDGET_MODULE.md` - budget routes, allocations, requisition/liquidation data, access rules, cache keys, and budget workflows.
+- `WORKFLOW_MODULE.md` - workflow routes, Activity Builder endpoints, cache keys, links, and workflow activity workflows.
+- `REPORTING_MODULE.md` - performance, loan release, membership, collection, personnel, billing routes, shared charts, and reporting endpoints.
 
 Start with `SYSTEM_DOCUMENTATION.md` when onboarding or tracing how modules fit together. Use `ROUTE_MAP.md` to find screen ownership and `SERVICES_AND_DATA.md` to find where data comes from.
 
