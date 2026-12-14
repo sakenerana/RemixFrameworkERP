@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { getPaidAmount, getCollectionDepartmentTotals, getCollectionBillingParams } from '~/utils/collection-billing';
+import type { CollectionBranchResponse } from '~/utils/collection-billing';
 import {
     BarChart,
     Bar,
@@ -54,33 +56,6 @@ interface SatelliteDataResponse {
     year: number;
     overall_total?: number;
     data: SatelliteBranch[];
-}
-
-interface CollectionDepartmentEntry {
-    department: string;
-    billed: number;
-    paid: number;
-}
-
-interface CollectionGeoEntry {
-    geo: string;
-    departments: CollectionDepartmentEntry[];
-}
-
-interface CollectionBranchEntry {
-    branch: string;
-    total_billed: number;
-    total_paid: number;
-    geos: CollectionGeoEntry[];
-}
-
-interface CollectionDepartmentResponse {
-    error: boolean;
-    data: {
-        year: string;
-        month: string | number;
-        branches: CollectionBranchEntry[];
-    };
 }
 
 interface PerformanceChartsProps {
@@ -282,15 +257,10 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({ selectedYear }) =
             setSatelliteError(false);
 
             if (selectedMetric === 'collection') {
-                axios.get<CollectionDepartmentResponse>(
+                axios.get<CollectionBranchResponse>(
                     `${import.meta.env.VITE_IACCS_API_BASE_URL}/api/external/iaccs-monitoring/billing/department`,
                     {
-                        params: {
-                            year: selectedYear,
-                            month: 0,
-                            userid: userId,
-                            username,
-                        },
+                        params: getCollectionBillingParams(selectedYear, 0),
                         signal: controller.signal,
                     }
                 )
@@ -303,25 +273,14 @@ const PerformanceCharts: React.FC<PerformanceChartsProps> = ({ selectedYear }) =
                         const nextBranchData = branches
                             .map((branch) => ({
                                 name: branch.branch,
-                                value: Number(branch.total_paid ?? 0),
+                                value: Math.abs(getPaidAmount(branch)),
                             }))
                             .sort((a, b) => b.value - a.value)
                             .slice(0, 6);
 
-                        const departmentTotals = new Map<string, number>();
-                        branches.forEach((branch) => {
-                            (branch.geos ?? []).forEach((geo) => {
-                                (geo.departments ?? []).forEach((department) => {
-                                    departmentTotals.set(
-                                        department.department,
-                                        (departmentTotals.get(department.department) ?? 0) + Number(department.paid ?? 0)
-                                    );
-                                });
-                            });
-                        });
-
+                        const departmentTotals = getCollectionDepartmentTotals(branches);
                         const nextSatelliteData = Array.from(departmentTotals.entries())
-                            .map(([name, value]) => ({ name, value }))
+                            .map(([name, totals]) => ({ name, value: totals.paid }))
                             .sort((a, b) => b.value - a.value)
                             .slice(0, 6);
 

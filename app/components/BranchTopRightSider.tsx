@@ -4,6 +4,8 @@ import { Spin } from 'antd';
 import dayjs from 'dayjs';
 import { useSearchParams } from '@remix-run/react';
 import { Info } from 'lucide-react';
+import { getCollectionDepartmentTotals, getCollectionBillingParams } from '~/utils/collection-billing';
+import type { CollectionBranchResponse } from '~/utils/collection-billing';
 
 interface BranchDataResponse {
   error: boolean;
@@ -21,32 +23,6 @@ interface RankedBranch {
   avgDaily: number;
   billed?: number;
   paid?: number;
-}
-
-interface BillingBranchGeo {
-  geo: string;
-  billed: number;
-  cash_payment?: number;
-  non_cash_payment?: number;
-  paid?: number;
-}
-
-interface BillingBranchEntry {
-  branch: string;
-  total_billed: number;
-  total_cash_payment?: number;
-  total_non_cash_payment?: number;
-  total_paid?: number;
-  geos: BillingBranchGeo[];
-}
-
-interface BillingBranchResponse {
-  error: boolean;
-  data: {
-    year: string;
-    month: string;
-    branches: BillingBranchEntry[];
-  };
 }
 
 interface PersonnelSummaryBranchEntry {
@@ -68,6 +44,7 @@ interface BranchTopRightSiderProps {
     metricLabel?: string;
     selectedYear?: number;
     selectedMonthRange?: [number, number];
+    selectedSltCode?: string | null;
     useBillingBranchApi?: boolean;
     usePersonnelSummaryApi?: boolean;
 }
@@ -76,34 +53,13 @@ const formatPesoValue = (value: number) => {
     return `\u20B1${Math.abs(value).toLocaleString()}`;
 };
 
-const getPaidAmount = (source: {
-    total_cash_payment?: number;
-    total_non_cash_payment?: number;
-    total_paid?: number;
-    cash_payment?: number;
-    non_cash_payment?: number;
-    paid?: number;
-}) => {
-    const hasCashNonCash =
-        source.total_cash_payment !== undefined ||
-        source.total_non_cash_payment !== undefined ||
-        source.cash_payment !== undefined ||
-        source.non_cash_payment !== undefined;
-
-    if (hasCashNonCash) {
-        return Number(source.total_cash_payment ?? source.cash_payment ?? 0) +
-            Number(source.total_non_cash_payment ?? source.non_cash_payment ?? 0);
-    }
-
-    return Number(source.total_paid ?? source.paid ?? 0);
-};
-
 const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
     branchEndpoint = 'loanprocessingv2/branch-data',
     branchEndpoints,
     metricLabel = 'loan release',
     selectedYear: selectedYearProp,
     selectedMonthRange,
+    selectedSltCode = null,
     useBillingBranchApi = false,
     usePersonnelSummaryApi = false,
 }) => {
@@ -156,30 +112,22 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
                             : `${selectedMonthRange[0] + 1}-${selectedMonthRange[1] + 1}`
                         : '1';
 
-                    const response = await axios.get<BillingBranchResponse>(
+                    const response = await axios.get<CollectionBranchResponse>(
                         `${import.meta.env.VITE_IACCS_API_BASE_URL}/api/external/iaccs-monitoring/billing/department`,
                         {
-                            params: {
-                                year: selectedYear,
-                                month: monthParam,
-                                userid: userId,
-                                username,
-                            },
+                            params: getCollectionBillingParams(selectedYear, monthParam, selectedSltCode),
                             signal: controller.signal,
                         }
                     );
 
-                    mergedBranchTotals = (response.data?.data?.branches ?? []).reduce<Record<string, { total: number; billed?: number; paid?: number }>>((acc, branch) => {
-                        const branchName = branch.branch ?? 'No branch';
-                        const currentBranch = acc[branchName] ?? { total: 0, billed: 0, paid: 0 };
-                        const paidAmount = Math.abs(getPaidAmount(branch));
-                        acc[branchName] = {
-                            total: currentBranch.total + paidAmount,
-                            paid: (currentBranch.paid ?? 0) + paidAmount,
-                            billed: (currentBranch.billed ?? 0) + Math.abs(Number(branch.total_billed ?? 0)),
-                        };
-                        return acc;
-                    }, {});
+                    const departmentTotals = getCollectionDepartmentTotals(response.data?.data?.branches ?? []);
+                    mergedBranchTotals = Object.fromEntries(
+                        Array.from(departmentTotals, ([name, totals]) => [name, {
+                            total: totals.paid,
+                            paid: totals.paid,
+                            billed: totals.billed,
+                        }])
+                    );
                 } else {
                     const responses = await Promise.all(
                         endpoints.map((endpoint) =>
@@ -251,15 +199,17 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
             ignore = true;
             controller.abort();
         };
-    }, [branchEndpoint, branchEndpoints, selectedMonthRange, selectedYear, useBillingBranchApi, usePersonnelSummaryApi]);
+    }, [branchEndpoint, branchEndpoints, selectedMonthRange, selectedYear, selectedSltCode, useBillingBranchApi, usePersonnelSummaryApi]);
 
+    const entityName = useBillingBranchApi ? 'Department' : 'Branch';
+    const entityPlural = useBillingBranchApi ? 'Departments' : 'Branches';
     const leadingBranch = branches[0]?.name ?? 'No data';
     const metricLabelLower = metricLabel.toLowerCase();
     const isCollectionBillingView = useBillingBranchApi && metricLabelLower === 'collection';
     return (
         <aside className="w-80 bg-[#1e293b] text-white flex flex-col h-screen overflow-y-auto">
             <div className="p-5">
-                <h2 className="text-lg font-bold mb-4 tracking-wide">BRANCH PERFORMANCE</h2>
+                <h2 className="text-lg font-bold mb-4 tracking-wide">{entityName.toUpperCase()} PERFORMANCE</h2>
 
                 <div className="mb-6">
                     <span className="text-[10px] text-gray-400 uppercase font-bold block mb-2">Selected Year</span>
@@ -269,10 +219,10 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
                 </div>
 
                 <div className="mb-6">
-                    <h3 className="text-[11px] font-semibold text-gray-300 mb-3">Top 10 Branches</h3>
+                    <h3 className="text-[11px] font-semibold text-gray-300 mb-3">Top 10 {entityPlural}</h3>
                     <div className="space-y-3">
                         <div className="grid grid-cols-3 text-[9px] text-gray-500 font-bold border-b border-gray-700 pb-1">
-                            <div className="col-span-1">Branch Name</div>
+                            <div className="col-span-1">{entityName} Name</div>
                             <div className="text-center">{isCollectionBillingView ? 'Paid' : 'Avg Daily'}</div>
                             <div className="text-right">{isCollectionBillingView ? 'Billed' : 'Overall Total'}</div>
                         </div>
@@ -283,11 +233,11 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
                             </div>
                         ) : hasError ? (
                             <div className="py-6 text-[10px] text-red-300 text-center">
-                                Unable to load branch data.
+                                Unable to load {entityName.toLowerCase()} data.
                             </div>
                         ) : branches.length === 0 ? (
                             <div className="py-6 text-[10px] text-gray-400 text-center">
-                                No branch data available for {selectedYear}.
+                                No {entityName.toLowerCase()} data available for {selectedYear}.
                             </div>
                         ) : (
                             branches.map((branch) => (
@@ -308,7 +258,7 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
                         )}
                     </div>
                     <div className="mt-3 p-2 bg-[#0f172a] rounded text-[10px] text-gray-400 italic">
-                        Driven by performance variations across <span className="font-bold text-white">Branches</span>, with <span className="font-bold text-white">{leadingBranch}</span> showing the highest {metricLabelLower} volume and impact for <span className="font-bold text-white">{selectedYear}</span>.
+                        Driven by performance variations across <span className="font-bold text-white">{entityPlural}</span>, with <span className="font-bold text-white">{leadingBranch}</span> showing the highest {metricLabelLower} volume and impact for <span className="font-bold text-white">{selectedYear}</span>.
                     </div>
                 </div>
 
@@ -318,7 +268,7 @@ const BranchTopRightSider: React.FC<BranchTopRightSiderProps> = ({
                         <span className="text-[11px] font-bold">Recommendations</span>
                     </div>
                     <p className="text-[11px] leading-relaxed text-gray-300">
-                        Focus on improving {metricLabelLower} efficiency and completion rates in every <span className="font-bold text-white">Branch</span>, especially by learning from the stronger performance trends in <span className="font-bold text-white">{leadingBranch}</span>.
+                        Focus on improving {metricLabelLower} efficiency and completion rates in every <span className="font-bold text-white">{entityName}</span>, especially by learning from the stronger performance trends in <span className="font-bold text-white">{leadingBranch}</span>.
                     </p>
                 </div>
             </div>

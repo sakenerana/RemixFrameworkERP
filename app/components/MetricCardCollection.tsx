@@ -35,6 +35,7 @@ export interface MetricCardProps {
   branchName?: string;
   selectedYear?: number;
   selectedMonthLabel?: string;
+  selectedSltCode?: string | null;
 }
 
 const formatCollectionPesoValue = (value: number | string) => {
@@ -66,7 +67,8 @@ const MetricCardCollection: React.FC<MetricCardProps> = ({
   type,
   branchName = 'Main Branch',
   selectedYear,
-  selectedMonthLabel = ''
+  selectedMonthLabel = '',
+  selectedSltCode = null
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -102,7 +104,7 @@ const MetricCardCollection: React.FC<MetricCardProps> = ({
       billed: String(staff.taskCompleted ?? 0),
       year: String(selectedYear ?? ''),
       month: selectedMonthLabel,
-      geos: JSON.stringify(staff.geos ?? []),
+      slt_code: selectedSltCode ?? "null",
     });
 
     return `/collection-staff?${params.toString()}`;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ConfigProvider, Avatar, DatePicker, Spin } from "antd";
+import { ConfigProvider, Avatar, DatePicker, Select, Spin } from "antd";
 import axios from "axios";
 import dayjs, { Dayjs } from "dayjs";
 import { useSearchParams } from "@remix-run/react";
@@ -7,6 +7,8 @@ import { ProtectedRoute } from "~/components/ProtectedRoute";
 import { ArrowLeftFromLine, Home } from "lucide-react";
 import MetricCardCollection from "~/components/MetricCardCollection";
 import BranchTopRightSider from "~/components/BranchTopRightSider";
+import { getPaidAmount, getCollectionDepartmentTotals, getCollectionBillingParams, getCollectionLoanTypeOptions, getCollectionMonthRange } from "~/utils/collection-billing";
+import type { CollectionBranchResponse, CollectionLoanType } from "~/utils/collection-billing";
 
 interface Staff {
     id: string;
@@ -19,37 +21,6 @@ interface Staff {
     totalSales?: string;
     status: "critical" | "warning" | "stable" | "good";
     geos?: string[];
-}
-
-interface CollectionGeoEntry {
-    geo: string;
-    departments: CollectionDepartmentEntry[];
-}
-
-interface CollectionDepartmentEntry {
-    department: string;
-    billed: number;
-    cash_payment?: number;
-    non_cash_payment?: number;
-    paid?: number;
-}
-
-interface CollectionBranch {
-    branch: string;
-    total_billed: number;
-    total_cash_payment?: number;
-    total_non_cash_payment?: number;
-    total_paid?: number;
-    geos: CollectionGeoEntry[];
-}
-
-interface CollectionBranchResponse {
-    error: boolean;
-    data: {
-        year: string;
-        month: string;
-        branches: CollectionBranch[];
-    };
 }
 
 interface BranchCardData {
@@ -101,28 +72,6 @@ const getMonthsDivisorForRange = (months: [number, number]) => {
     return endMonth - startMonth + 1;
 };
 
-const getPaidAmount = (source: {
-    total_cash_payment?: number;
-    total_non_cash_payment?: number;
-    total_paid?: number;
-    cash_payment?: number;
-    non_cash_payment?: number;
-    paid?: number;
-}) => {
-    const hasCashNonCash =
-        source.total_cash_payment !== undefined ||
-        source.total_non_cash_payment !== undefined ||
-        source.cash_payment !== undefined ||
-        source.non_cash_payment !== undefined;
-
-    if (hasCashNonCash) {
-        return Number(source.total_cash_payment ?? source.cash_payment ?? 0) +
-            Number(source.total_non_cash_payment ?? source.non_cash_payment ?? 0);
-    }
-
-    return Number(source.total_paid ?? source.paid ?? 0);
-};
-
 const getCollectionEfficiencyPercent = (paid: number, billed: number) => {
     const safePaid = Math.abs(Number(paid ?? 0));
     const safeBilled = Math.abs(Number(billed ?? 0));
@@ -131,18 +80,25 @@ const getCollectionEfficiencyPercent = (paid: number, billed: number) => {
 };
 
 export default function CollectionsLayoutIndex() {
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const currentYear = dayjs().year();
     const queryYear = Number(searchParams.get("year"));
     const initialYear =
         Number.isInteger(queryYear) && queryYear > 0 ? queryYear : currentYear;
     const [selectedYear, setSelectedYear] = useState(initialYear);
+    const [selectedSltCode, setSelectedSltCode] = useState<string | null>(() => {
+        const value = searchParams.get("slt_code");
+        return value && value !== "null" ? value : null;
+    });
+    const [loanTypes, setLoanTypes] = useState<ReturnType<typeof getCollectionLoanTypeOptions>>([]);
+    const [isLoanTypesLoading, setIsLoanTypesLoading] = useState(true);
+    const [loanTypesError, setLoanTypesError] = useState(false);
 
     const [branches, setBranches] = useState<BranchCardData[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
     const defaultMonth = initialYear === currentYear ? dayjs().month() : 0;
-    const [selectedMonthRange, setSelectedMonthRange] = useState<[number, number]>([defaultMonth, defaultMonth]);
+    const [selectedMonthRange, setSelectedMonthRange] = useState<[number, number]>(() => getCollectionMonthRange(searchParams.get("month"), defaultMonth));
     const monthParam = useMemo(() => getRangeMonthParam(selectedMonthRange), [selectedMonthRange]);
     const monthsDivisor = useMemo(
         () => getMonthsDivisorForRange(selectedMonthRange),
@@ -152,24 +108,42 @@ export default function CollectionsLayoutIndex() {
     useEffect(() => {
         let ignore = false;
         const controller = new AbortController();
+        axios.get<{ error: boolean; data: CollectionLoanType[] }>(
+            `${import.meta.env.VITE_IACCS_API_BASE_URL}/api/external/lookup/sltypes`,
+            { headers: { "x-external-platform": "erp" }, signal: controller.signal }
+        ).then((response) => {
+            if (ignore) return;
+            if (response.data.error || !Array.isArray(response.data.data)) throw new Error("Unable to load loan types");
+            setLoanTypes(getCollectionLoanTypeOptions(response.data.data));
+        }).catch(() => {
+            if (!ignore) setLoanTypesError(true);
+        }).finally(() => {
+            if (!ignore) setIsLoanTypesLoading(false);
+        });
+        return () => { ignore = true; controller.abort(); };
+    }, []);
+
+    useEffect(() => {
+        const params = new URLSearchParams(searchParams);
+        params.set("year", String(selectedYear));
+        params.set("month", monthParam);
+        params.set("slt_code", selectedSltCode ?? "null");
+        if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+    }, [selectedYear, monthParam, selectedSltCode, searchParams, setSearchParams]);
+
+    useEffect(() => {
+        let ignore = false;
+        const controller = new AbortController();
 
         const fetchCollectionBranchData = async () => {
             setIsLoading(true);
             setHasError(false);
 
-            const userId = Number(localStorage.getItem("ab_id"));
-            const username = localStorage.getItem("username") || "";
-
             try {
                 const response = await axios.get<CollectionBranchResponse>(
                     `${import.meta.env.VITE_IACCS_API_BASE_URL}/api/external/iaccs-monitoring/billing/department`,
                     {
-                        params: {
-                            year: selectedYear,
-                            month: monthParam,
-                            userid: userId,
-                            username,
-                        },
+                        params: getCollectionBillingParams(selectedYear, monthParam, selectedSltCode),
                         signal: controller.signal,
                     }
                 );
@@ -206,25 +180,16 @@ export default function CollectionsLayoutIndex() {
                     existingBranch.branchCashPayment += Math.abs(Number(branch.total_cash_payment ?? 0));
                     existingBranch.branchNonCashPayment += Math.abs(Number(branch.total_non_cash_payment ?? 0));
 
-                    (branch.geos ?? []).forEach((geo) => {
-                        (geo.departments ?? []).forEach((department) => {
-                            const departmentName = department.department;
-                            const currentTotal = existingBranch.satellites.get(departmentName) ?? {
-                                paid: 0,
-                                billed: 0,
-                                geos: [],
-                            };
-                            const nextGeos = currentTotal.geos.includes(geo.geo)
-                                ? currentTotal.geos
-                                : [...currentTotal.geos, geo.geo];
-                            existingBranch.satellites.set(
-                                departmentName,
-                                {
-                                    billed: currentTotal.billed + Math.abs(Number(department.billed ?? 0)),
-                                    paid: currentTotal.paid + Math.abs(getPaidAmount(department)),
-                                    geos: nextGeos,
-                                }
-                            );
+                    getCollectionDepartmentTotals([branch]).forEach((department, departmentName) => {
+                        const currentTotal = existingBranch.satellites.get(departmentName) ?? {
+                            paid: 0,
+                            billed: 0,
+                            geos: [],
+                        };
+                        existingBranch.satellites.set(departmentName, {
+                            billed: currentTotal.billed + department.billed,
+                            paid: currentTotal.paid + department.paid,
+                            geos: [...new Set([...currentTotal.geos, ...department.geos])],
                         });
                     });
 
@@ -320,7 +285,7 @@ export default function CollectionsLayoutIndex() {
             ignore = true;
             controller.abort();
         };
-    }, [monthParam, monthsDivisor, selectedYear]);
+    }, [monthParam, monthsDivisor, selectedYear, selectedSltCode]);
 
     useEffect(() => {
         setSelectedMonthRange((currentRange) => {
@@ -408,11 +373,12 @@ export default function CollectionsLayoutIndex() {
                         branchName={branch.branchName}
                         selectedYear={branch.selectedYear}
                         selectedMonthLabel={branch.selectedMonthLabel}
+                        selectedSltCode={selectedSltCode}
                     />
                 ))}
             </div>
         );
-    }, [branches, hasError, isLoading, selectedYear]);
+    }, [branches, hasError, isLoading, selectedYear, selectedSltCode]);
 
     return (
         <ProtectedRoute>
@@ -456,13 +422,37 @@ export default function CollectionsLayoutIndex() {
                                     <h2 className="text-[11px] font-bold text-gray-400 uppercase tracking-widest">
                                         Collections by Branches
                                     </h2>
-                                    <DatePicker.RangePicker
-                                        picker="month"
-                                        allowClear={false}
-                                        value={selectedRangeValue}
-                                        onChange={handleRangeChange}
-                                        className="self-start md:self-auto"
-                                    />
+                                    <div className="flex flex-wrap items-end gap-3">
+                                        <div className="flex flex-col gap-1">
+                                            <label htmlFor="collection-loan-type" className="text-xs text-gray-500">Loan type</label>
+                                            <Select
+                                                id="collection-loan-type"
+                                                showSearch
+                                                optionFilterProp="label"
+                                                value={selectedSltCode ?? "all"}
+                                                onChange={(value: string) => setSelectedSltCode(value === "all" ? null : value)}
+                                                loading={isLoanTypesLoading}
+                                                className="w-72 max-w-full"
+                                                options={[
+                                                    { value: "all", label: "All loan types" },
+                                                    ...(selectedSltCode && !loanTypes.some((option) => option.value === selectedSltCode)
+                                                        ? [{ value: selectedSltCode, label: `SLT ${selectedSltCode}` }] : []),
+                                                    ...loanTypes,
+                                                ]}
+                                            />
+                                            {loanTypesError && <span role="alert" className="text-xs text-red-600">Loan types could not be loaded. Refresh to retry.</span>}
+                                        </div>
+                                        <div className="flex flex-col gap-1">
+                                        <span className="text-xs text-gray-500">Period</span>
+                                        <DatePicker.RangePicker
+                                            picker="month"
+                                            allowClear={false}
+                                            value={selectedRangeValue}
+                                            onChange={handleRangeChange}
+                                            className="self-start md:self-auto"
+                                        />
+                                        </div>
+                                    </div>
                                 </div>
                                 {content}
                             </section>
@@ -472,6 +462,7 @@ export default function CollectionsLayoutIndex() {
                     <BranchTopRightSider
                         selectedYear={selectedYear}
                         selectedMonthRange={selectedMonthRange}
+                        selectedSltCode={selectedSltCode}
                         useBillingBranchApi
                         metricLabel="collection"
                     />
