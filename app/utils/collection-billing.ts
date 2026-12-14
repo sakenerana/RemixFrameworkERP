@@ -7,6 +7,8 @@ interface CollectionPayments {
 export interface CollectionClient extends CollectionPayments {
     client_id: number;
     client_name: string;
+    contact_number?: string | null;
+    email_address?: string | null;
     billed: number;
 }
 
@@ -67,9 +69,13 @@ export const getCollectionClientTotals = (branches: CollectionBranch[], departme
                 (department.geos ?? []).filter((geo) => geo.geo === geoName).forEach((geo) => {
                     (geo.clients ?? []).forEach((client) => {
                         const current = totals.get(client.client_id);
+                        const contactNumber = client.contact_number?.trim() || current?.contact_number;
+                        const emailAddress = client.email_address?.trim() || current?.email_address;
                         totals.set(client.client_id, {
                             client_id: client.client_id,
                             client_name: client.client_name,
+                            ...(contactNumber ? { contact_number: contactNumber } : {}),
+                            ...(emailAddress ? { email_address: emailAddress } : {}),
                             billed: (current?.billed ?? 0) + Math.abs(Number(client.billed ?? 0)),
                             cash_payment: (current?.cash_payment ?? 0) + Math.abs(Number(client.cash_payment ?? 0)),
                             non_cash_payment: (current?.non_cash_payment ?? 0) + Math.abs(Number(client.non_cash_payment ?? 0)),

@@ -160,12 +160,14 @@ export default function CollectionLgu() {
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full min-w-[760px] text-sm">
+                            <table className={isClientView ? "w-full min-w-[1100px] text-sm" : "w-full min-w-[760px] text-sm"}>
                                 <thead className="bg-gray-50 border-b">
                                     <tr className="text-gray-600">
                                         <th className="p-4 text-left">#</th>
                                         {isClientView && <th className="p-4 text-left">Client ID</th>}
                                         <th className="p-4 text-left">{isClientView ? "Client Name" : "Grouping Name"}</th>
+                                        {isClientView && <th className="p-4 text-left">Email Address</th>}
+                                        {isClientView && <th className="p-4 text-left whitespace-nowrap">Contact Number</th>}
                                         <th className="p-4 text-right whitespace-nowrap">Billed</th>
                                         <th className="p-4 text-right whitespace-nowrap">Cash Payment</th>
                                         <th className="p-4 text-right whitespace-nowrap">Non-Cash Payment</th>
@@ -177,6 +179,8 @@ export default function CollectionLgu() {
                                             <td className="p-4 font-semibold text-gray-700">{index + 1}</td>
                                             <td className="p-4 text-gray-600">{client.client_id}</td>
                                             <td className="p-4 text-gray-800">{client.client_name}</td>
+                                            <td className="p-4 text-gray-800 break-words">{client.email_address || "\u2014"}</td>
+                                            <td className="p-4 text-gray-800 whitespace-nowrap">{client.contact_number || "\u2014"}</td>
                                             <td className="p-4 text-right tabular-nums whitespace-nowrap">{formatPesoValue(client.billed)}</td>
                                             <td className="p-4 text-right tabular-nums whitespace-nowrap">{formatPesoValue(client.cash_payment ?? 0)}</td>
                                             <td className="p-4 text-right tabular-nums whitespace-nowrap">{formatPesoValue(client.non_cash_payment ?? 0)}</td>

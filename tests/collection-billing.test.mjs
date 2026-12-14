@@ -162,3 +162,17 @@ test('selected loan type and period survive drilldown query parameters', () => {
     url.set('slt_code', 'null');
     assert.equal(getCollectionBillingParams(url.get('year'), url.get('month'), url.get('slt_code')).slt_code, 'null');
 });
+
+test('client contact details survive repeated records with blank or missing contact fields', () => {
+    const branches = [{ departments: [{ department: 'Test Department', geos: [{ geo: 'Test Group', clients: [
+        { client_id: 1, client_name: 'Test Client', billed: -10, contact_number: ' 09123456789 ', email_address: ' test@example.com ' },
+        { client_id: 1, client_name: 'Test Client', billed: -20, contact_number: '', email_address: null },
+        { client_id: 2, client_name: 'No Contacts', billed: 0, contact_number: null, email_address: '   ' },
+    ] }] }] }];
+    const rows = getCollectionClientTotals(branches, 'Test Department', 'Test Group');
+    assert.equal(rows[0].contact_number, '09123456789');
+    assert.equal(rows[0].email_address, 'test@example.com');
+    assert.equal(rows[0].billed, 30);
+    assert.equal(rows[1].contact_number, undefined);
+    assert.equal(rows[1].email_address, undefined);
+});
